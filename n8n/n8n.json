@@ -1,0 +1,261 @@
+{
+  "name": "College Admission Chatbot v7 (Web Search)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "college-chat",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "f469699b-25d4-4bb4-b859-cda233257738",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-608, 192],
+      "webhookId": "college-chat-webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "// NORMALIZE INPUT v7\ntry {\n  const body = $input.first().json.body || $input.first().json;\n\n  const rawMessage = (\n    body.message || body.question || body.query || body.text || ''\n  ).toString().trim();\n\n  if (!rawMessage) {\n    return [{ json: {\n      __isError: true,\n      errorMsg: 'Please type your question before sending.',\n      originalMessage: '', question: '', normalizedMessage: '',\n      session_id: 'err', student_name: 'Student',\n      prev_college: '', prev_course: '',\n      timestamp: new Date().toISOString()\n    }}];\n  }\n\n  const hasAlphanumeric = /[a-zA-Z0-9]/.test(rawMessage);\n  if (!hasAlphanumeric) {\n    return [{ json: {\n      __isError: true,\n      errorMsg: 'Invalid input. Please type a question using letters or words.',\n      originalMessage: rawMessage, question: '', normalizedMessage: '',\n      session_id: 'err', student_name: 'Student',\n      prev_college: '', prev_course: '',\n      timestamp: new Date().toISOString()\n    }}];\n  }\n\n  const session_id = (\n    body.session_id || body.sessionId || body.user_id ||\n    'sess_' + Date.now()\n  ).toString().trim();\n\n  const student_name = (\n    body.student_name || body.studentName || body.name || 'Student'\n  ).toString().trim();\n\n  const prev_college = (body.prev_college || '').toString().trim();\n  const prev_course  = (body.prev_course  || '').toString().trim();\n\n  const normalizedMessage = rawMessage\n    .toLowerCase()\n    .replace(/[^a-z0-9\\s'%]/g, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim()\n    .substring(0, 500);\n\n  return [{ json: {\n    __isError: false,\n    originalMessage: rawMessage,\n    question: rawMessage,\n    normalizedMessage,\n    session_id,\n    student_name,\n    prev_college,\n    prev_course,\n    timestamp: new Date().toISOString()\n  }}];\n\n} catch (e) {\n  return [{ json: {\n    __isError: true,\n    errorMsg: 'Something went wrong: ' + e.message,\n    originalMessage: '', question: '', normalizedMessage: '',\n    session_id: 'err', student_name: 'Student',\n    prev_college: '', prev_course: '',\n    timestamp: new Date().toISOString()\n  }}];\n}"
+      },
+      "id": "8208c605-5862-4df5-b559-6785b93ebd3e",
+      "name": "Normalize Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-400, 192]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [{ "id": "c1", "leftValue": "={{ $json.__isError }}", "rightValue": true, "operator": { "type": "boolean", "operation": "true" } }],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "cf7b4436-7daa-4d66-9724-6ddef108109b",
+      "name": "Has Error?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [-208, 192]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nreturn [{ json: {\n  success: false,\n  response: d.errorMsg || 'Invalid request.',\n  type: 'error',\n  suggestions: ['Send: { \"message\": \"Engineering colleges in Tamil Nadu\" }']\n}}];"
+      },
+      "id": "5da71644-7bdc-43a7-9520-a469a2bf2cba",
+      "name": "Build Error Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 400,
+          "responseHeaders": { "entries": [{ "name": "Content-Type", "value": "application/json" }, { "name": "Access-Control-Allow-Origin", "value": "*" }] }
+        }
+      },
+      "id": "2d7fe514-fec9-4eef-8b0c-e27fc2a1fba4",
+      "name": "Send Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [208, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "// CLASSIFY INTENT v7\n// Added: placement, ranking, hostel, campus intent detection\nconst input = $input.first().json;\nif (input.__isError) return [{ json: { ...input, intent: 'error', queryIntent: 'none' } }];\n\nconst msg = (input.normalizedMessage || '').trim();\n\nconst greetPatterns = [\n  /^(hi+|hello+|hey+|hai+|helo+|namaste|vanakkam)\\b/,\n  /^(good morning|good afternoon|good evening|good night)\\b/,\n  /^(how are you|how r u|how are u|howdy|greetings|yo|sup)\\b/,\n  /^(what'?s up|wassup|whats up)\\b/,\n  /^(ok|okay|thanks|thank you|thx|ty|bye|goodbye)\\s*$/,\n  /^(start|begin|help)\\s*$/\n];\nconst introPatterns = [\n  /^(i'?m |i am |my name is |this is )([a-z]+)/,\n  /^(im )([a-z]+)\\s*$/\n];\n\nconst isGreeting    = greetPatterns.some(p => p.test(msg));\nconst isIntro       = introPatterns.some(p => p.test(msg));\nconst isPureGreeting = (isGreeting || isIntro) && msg.length <= 50;\n\nlet userName = '';\nif (isIntro) {\n  const m = msg.match(/(?:i'?m |i am |im |my name is |this is )([a-z]+)/);\n  if (m && m[1]) userName = m[1].charAt(0).toUpperCase() + m[1].slice(1);\n}\n\n// Query intent classification — drives both context building AND AI formatting\nlet queryIntent = 'overview';\nif (/\\b(placement|placed|package|salary|lpa|recruiter|campus recruitment|hiring|job offer|company visit|top recruiter)\\b/.test(msg)) {\n  queryIntent = 'placement';\n} else if (/\\b(rank|ranking|nirf|naac|nba|accreditation|rated|rating|grade|tier|top college|best college|reputation)\\b/.test(msg)) {\n  queryIntent = 'ranking';\n} else if (/\\b(hostel|accommodation|dormitory|pg|paying guest|room|mess|food|stay|residential|campus life|facilities|infrastructure|lab|library|sports|canteen)\\b/.test(msg)) {\n  queryIntent = 'campus';\n} else if (/\\b(review|experience|student life|alumni|feedback|opinion|worth it|good college|bad college|is it good)\\b/.test(msg)) {\n  queryIntent = 'review';\n} else if (/\\b(eligib|qualify|percent|percentage|marks|minimum|cutoff|12th|plus two|stream required|entrance|exam required|who can apply|criteria)\\b/.test(msg)) {\n  queryIntent = 'eligibility';\n} else if (/\\b(fee|fees|cost|price|afford|cheap|lakh|rupee|scholarship|tuition|annual fee|how much)\\b/.test(msg)) {\n  queryIntent = 'fees';\n} else if (/\\b(document|certificate|marksheet|tc|aadhar|photo|id proof|required docs|what to bring|submit)\\b/.test(msg)) {\n  queryIntent = 'documents';\n} else if (/\\b(date|deadline|last date|when|apply|application|counselling|counseling|schedule|start date|end date)\\b/.test(msg)) {\n  queryIntent = 'dates';\n} else if (/\\b(seat|seats|intake|capacity|available|vacancy|how many seats)\\b/.test(msg)) {\n  queryIntent = 'seats';\n} else if (/\\b(website|site|link|url|official|portal|online|web)\\b/.test(msg)) {\n  queryIntent = 'website';\n} else if (/\\b(compare|vs|versus|difference|better|which is best|ranking|rank)\\b/.test(msg)) {\n  queryIntent = 'comparison';\n}\n\n// Flag: does this query need live web search (not in sheet)?\nconst needsWebSearch = ['placement', 'ranking', 'campus', 'review'].includes(queryIntent);\n\nreturn [{ json: {\n  ...input,\n  intent: isPureGreeting ? 'greeting' : 'query',\n  isGreeting: isPureGreeting,\n  isIntro,\n  userName,\n  queryIntent,\n  needsWebSearch\n}}];"
+      },
+      "id": "6341449b-22bc-49e9-9d84-337173029590",
+      "name": "Classify Intent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 192]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [{ "id": "c2", "leftValue": "={{ $json.intent }}", "rightValue": "greeting", "operator": { "type": "string", "operation": "equals" } }],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "2762352b-46f9-4451-a2b8-bf0f1c010643",
+      "name": "Is Greeting?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [208, 192]
+    },
+    {
+      "parameters": {
+        "jsCode": "// GREETING RESPONSE v7\nconst d = $input.first().json;\nconst name    = d.userName || d.student_name || '';\nconst hasName = name && name !== 'Student';\nconst nameStr = hasName ? `, ${name}` : '';\n\nconst h = new Date().getHours();\nconst timeGreet = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';\n\nlet response = '';\nif (d.isIntro && hasName) {\n  response = `Nice to meet you, ${name}! I am your College Admission Assistant.\\n\\nI can help you with:\\n- Eligibility criteria & entrance exams\\n- Fee structure & scholarships\\n- Placement records & salary packages\\n- NIRF rankings & accreditation\\n- Hostel & campus facilities\\n- Application & counselling dates\\n- Required documents\\n- College comparison\\n\\nWhat would you like to know?`;\n} else {\n  response = `${timeGreet}${nameStr}! I am your College Admission Assistant.\\n\\nI can help you with:\\n- Eligibility criteria & entrance exams\\n- Fee structure & scholarships\\n- Placement records & salary packages\\n- NIRF rankings & accreditation\\n- Hostel & campus facilities\\n- Application & counselling dates\\n- Required documents\\n- College comparison\\n\\nWhat would you like to know?`;\n}\n\nreturn [{ json: {\n  success: true,\n  response,\n  type: 'greeting',\n  session_id: d.session_id,\n  prev_college: d.prev_college || '',\n  prev_course:  d.prev_course  || '',\n  suggestions: [\n    'SSN College placement records',\n    'NIRF ranking of PSG Tech',\n    'Engineering colleges in Coimbatore fees',\n    'Hostel facilities at Amrita University'\n  ],\n  timestamp: new Date().toISOString()\n}}];"
+      },
+      "id": "9c879032-55f2-4ee8-a1c2-5b63582e0367",
+      "name": "Greeting Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [400, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": { "entries": [{ "name": "Content-Type", "value": "application/json" }, { "name": "Access-Control-Allow-Origin", "value": "*" }] }
+        }
+      },
+      "id": "ad336350-ccae-4051-bc82-a165274e47df",
+      "name": "Send Back (Greeting)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [608, 0]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1hPHTyiLxw_gJPfSklIYbl6jl7tN453yKeJ3Ow3pkyuY",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1016170437,
+          "mode": "list",
+          "cachedResultName": "College_Admission_Data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1hPHTyiLxw_gJPfSklIYbl6jl7tN453yKeJ3Ow3pkyuY/edit#gid=1016170437"
+        },
+        "options": {}
+      },
+      "id": "5f8ca064-afa6-4643-8461-8f1484b6b317",
+      "name": "Google Sheets (Data)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [400, 368],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "MSq3uHmGr6oTBnEQ",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// FILTER + BUILD CONTEXT v7\n// Sheet data is always fetched.\n// For placement/ranking/campus/review queries: sheet gives college identity,\n// web search (via AI Agent tool) fills in the live details.\ntry {\n  const query = $('Classify Intent').first().json;\n  const msg   = (query.normalizedMessage || '').toLowerCase();\n  const rows  = $input.all().map(i => i.json);\n  const queryIntent  = query.queryIntent  || 'overview';\n  const needsWebSearch = query.needsWebSearch || false;\n  const prev_college = (query.prev_college || '').toLowerCase().trim();\n  const prev_course  = (query.prev_course  || '').toLowerCase().trim();\n\n  if (!rows || rows.length === 0) {\n    throw new Error('Google Sheets returned no data. Check Sheet ID and credentials.');\n  }\n\n  // ── KEYWORD EXTRACTION ──────────────────────────────────────────────\n  const kw = {\n    streams: ['engineering','medical','arts','commerce','science','law',\n              'management','pharmacy','nursing','agriculture','architecture'].filter(s => msg.includes(s)),\n    states:  ['tamil nadu','kerala','karnataka','maharashtra','delhi',\n              'gujarat','andhra pradesh','telangana','rajasthan','west bengal'].filter(s => msg.includes(s)),\n    cities:  ['chennai','coimbatore','madurai','trichy','vellore','salem',\n              'bangalore','mumbai','hyderabad','pune','kolkata','kochi','erode','tirunelveli'].filter(c => msg.includes(c)),\n    courses: ['btech','b tech','mbbs','bca','mca','bsc','msc','ba','bcom','mba',\n              'be','bpharm','llb','bds','barch','mtech','diploma'].filter(c => msg.includes(c)),\n    exams:   ['jee','neet','cat','clat','gate','mat','kcet','tnea','keam',\n              'viteee','srmjeee','bitsat','tancet','comedk','cuet','aeee'].filter(e => msg.includes(e)),\n    types:   ['government','govt','private','deemed','autonomous','aided'].filter(t => msg.includes(t)),\n    hasFees:  /fee|fees|cost|price|afford|cheap|lakh|rupee|scholarship|how much/.test(msg),\n    hasElig:  /eligib|qualify|percent|percentage|marks|minimum|cutoff|12th|plus two|criteria/.test(msg),\n    hasDates: /date|deadline|last date|when|apply|application|counselling|counseling/.test(msg),\n    hasDocs:  /document|certificate|marksheet|tc|aadhar|photo|id proof/.test(msg),\n    hasSeats: /seat|intake|capacity|available|vacancy/.test(msg)\n  };\n\n  const hasFilter = kw.streams.length > 0 || kw.states.length > 0 || kw.cities.length > 0 ||\n                    kw.courses.length > 0 || kw.exams.length > 0   || kw.types.length > 0;\n\n  // ── SCORING ─────────────────────────────────────────────────────────\n  const msgWords = msg.split(/\\s+/).filter(w => w.length >= 2);\n\n  function score(row) {\n    let s = 0;\n    const cn = (row.College_Name    || '').toLowerCase();\n    const cr = (row.Course_Name     || '').toLowerCase();\n    const sr = (row.Stream_Required || '').toLowerCase();\n    const st = (row.State           || '').toLowerCase();\n    const cy = (row.City            || '').toLowerCase();\n    const ex = (row.Entrance_Exam   || '').toLowerCase();\n    const tp = (row.College_Type    || '').toLowerCase();\n\n    // College name word match (highest priority)\n    msgWords.forEach(w => { if (cn.includes(w)) s += 5; });\n\n    // Previous college context (follow-up queries)\n    if (prev_college && !msgWords.some(w => cn.includes(w))) {\n      prev_college.split(/\\s+/).filter(w => w.length >= 2).forEach(w => { if (cn.includes(w)) s += 4; });\n    }\n    if (prev_course && !msgWords.some(w => cr.includes(w))) {\n      prev_course.split(/\\s+/).filter(w => w.length >= 2).forEach(w => { if (cr.includes(w)) s += 2; });\n    }\n\n    if (kw.cities.some(c  => cy.includes(c)))  s += 4;\n    if (kw.streams.some(x => sr.includes(x) || cr.includes(x))) s += 3;\n    if (kw.courses.some(x => cr.includes(x)))  s += 3;\n    if (kw.states.some(x  => st.includes(x)))  s += 2;\n    if (kw.exams.some(x   => ex.includes(x)))  s += 2;\n    if (kw.types.some(x   => tp.includes(x) || (x === 'govt' && tp.includes('government')))) s += 2;\n\n    if (kw.hasFees) {\n      const m = msg.match(/(\\d+(?:\\.\\d+)?)\\s*lakh/);\n      if (m) { const thresh = parseFloat(m[1]) * 100000; const fee = Number(row.Annual_Fees_INR || 0); if (fee > 0 && fee <= thresh) s += 2; }\n    }\n    if (kw.hasElig) {\n      const m = msg.match(/(\\d{2})\\s*(?:%|percent|marks)/);\n      if (m) { const userPct = parseInt(m[1]); const minPct = parseInt(row.Min_Percentage || 0); if (minPct > 0 && minPct <= userPct) s += 2; }\n    }\n    return s;\n  }\n\n  const validRows = rows.filter(r => r.Record_ID && String(r.Record_ID).trim());\n  const scored    = validRows.map(r => ({ r, s: score(r) }));\n  const maxScore  = scored.reduce((m, x) => Math.max(m, x.s), 0);\n\n  let filtered;\n  if (maxScore > 0) {\n    filtered = scored.filter(({ s }) => s > 0).sort((a, b) => b.s - a.s).map(({ r }) => r);\n  } else if (hasFilter) {\n    filtered = [];\n  } else {\n    filtered = validRows;\n  }\n\n  if (filtered.length === 0) filtered = validRows.slice(0, 5);\n  const limited = filtered.slice(0, 5);\n\n  // ── WEBSITE FORMATTER ───────────────────────────────────────────────\n  function formatWebsite(raw) {\n    if (!raw || raw.trim() === '' || raw === 'Not specified') return 'Not specified';\n    const mdMatch = raw.match(/\\[.*?\\]\\((.*?)\\)/);\n    let url = mdMatch ? mdMatch[1] : raw.trim();\n    url = url.replace(/^\\[|\\]$/g, '').trim();\n    if (!/^https?:\\/\\//i.test(url)) url = 'https://www.' + url.replace(/^www\\./, '');\n    if (!/^https?:\\/\\/www\\./i.test(url)) url = url.replace(/^(https?:\\/\\/)/, '$1www.');\n    if (!/\\.[a-z]{2,}\\//.test(url)) url = url.replace(/\\/?$/, '/');\n    return url;\n  }\n\n  const safe   = v => (!v || String(v).trim() === '') ? 'Not specified' : String(v).trim();\n  const fmtFee = v => { const n = Number(v || 0); return n > 0 ? '₹' + n.toLocaleString('en-IN') + ' per year' : 'Not specified'; };\n\n  // ── CONTEXT STRING — always includes college identity for web search intents ─\n  function buildRow(c, i) {\n    const header = `[${i+1}] ${safe(c.College_Name)} | ${safe(c.City)}, ${safe(c.State)} | ${safe(c.College_Type)}\\n    Course: ${safe(c.Course_Name)}`;\n\n    // For web-search intents: only provide identity (name, city, state)\n    // The AI Agent's web search tool will look up the live info\n    if (needsWebSearch) {\n      return header + `\\n    [Additional details will be searched from the web]`;\n    }\n\n    if (queryIntent === 'eligibility') return header + `\\n    Stream: ${safe(c.Stream_Required)}\\n    Min %: ${safe(c.Min_Percentage)}%\\n    Exam: ${safe(c.Entrance_Exam)}`;\n    if (queryIntent === 'fees')        return header + `\\n    Fees: ${fmtFee(c.Annual_Fees_INR)}`;\n    if (queryIntent === 'documents')   return header + `\\n    Documents: ${safe(c.Documents_Required)}`;\n    if (queryIntent === 'dates')       return header + `\\n    Apply: ${safe(c.Application_Start)} to ${safe(c.Application_End)}\\n    Counselling: ${safe(c.Counselling_Date)}`;\n    if (queryIntent === 'seats')       return header + `\\n    Seats: ${safe(c.Total_Seats)}`;\n    if (queryIntent === 'website')     return header + `\\n    Website: ${formatWebsite(c.Website)}`;\n    return header +\n      `\\n    Stream: ${safe(c.Stream_Required)} | Min %: ${safe(c.Min_Percentage)}% | Exam: ${safe(c.Entrance_Exam)}` +\n      `\\n    Fees: ${fmtFee(c.Annual_Fees_INR)} | Seats: ${safe(c.Total_Seats)}` +\n      `\\n    Docs: ${safe(c.Documents_Required)}` +\n      `\\n    Apply: ${safe(c.Application_Start)} to ${safe(c.Application_End)} | Counselling: ${safe(c.Counselling_Date)}` +\n      `\\n    Website: ${formatWebsite(c.Website)}`;\n  }\n\n  const contextString = limited.map((c, i) => buildRow(c, i)).join('\\n\\n');\n  const resolvedCollege = limited.length > 0 ? (limited[0].College_Name || prev_college) : prev_college;\n  const resolvedCourse  = limited.length > 0 ? (limited[0].Course_Name  || prev_course)  : prev_course;\n\n  return [{ json: {\n    __isError: false,\n    filteredData: limited,\n    totalFound: filtered.length,\n    keywords: kw,\n    hasFilter,\n    queryIntent,\n    needsWebSearch,\n    originalMessage: query.originalMessage,\n    question: query.question || query.originalMessage,\n    session_id: query.session_id,\n    student_name: query.student_name || 'Student',\n    contextString,\n    collegeCount: limited.length,\n    resolvedCollege,\n    resolvedCourse,\n    prev_college: resolvedCollege,\n    prev_course:  resolvedCourse\n  }}];\n\n} catch (e) {\n  const query = $('Classify Intent').first().json;\n  return [{ json: {\n    __isError: true,\n    filteredData: [], totalFound: 0, keywords: {}, hasFilter: false,\n    queryIntent: 'overview', needsWebSearch: false,\n    question: query.question || '',\n    session_id: query.session_id || 'err',\n    student_name: query.student_name || 'Student',\n    contextString: 'College data could not be loaded: ' + e.message,\n    collegeCount: 0,\n    resolvedCollege: query.prev_college || '',\n    resolvedCourse:  query.prev_course  || '',\n    prev_college: query.prev_college || '',\n    prev_course:  query.prev_course  || ''\n  }}];\n}"
+      },
+      "id": "060f3b93-9cf2-48fb-b480-2bbffee995b5",
+      "name": "Filter + Build Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [608, 368]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.question }}",
+        "options": {
+          "systemMessage": "=You are AdmissionBot — a friendly, accurate College Admission Assistant for Indian colleges.\n\nStudent Name: {{ $json.student_name }}\nCurrent Question: {{ $json.question }}\nQuery Type: {{ $json.queryIntent }}\nCollege being discussed: {{ $json.resolvedCollege }}\nCourse being discussed: {{ $json.resolvedCourse }}\nNeeds web search: {{ $json.needsWebSearch }}\n\n=== COLLEGE DATA FROM DATABASE ===\n{{ $json.contextString }}\n=== END DATABASE DATA ===\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━\nHOW TO USE YOUR TOOLS\n━━━━━━━━━━━━━━━━━━━━━━━━━━\n\nYou have TWO sources of information:\n\n1. DATABASE (Google Sheets above)\n   Use for: fees, eligibility, dates, documents, seats, website\n   These are accurate and always answer from database first.\n\n2. WEB SEARCH TOOL\n   Use ONLY when: needsWebSearch = true\n   OR when user asks about: placement, salary packages, NIRF ranking,\n   NAAC grade, hostel facilities, campus life, student reviews,\n   infrastructure, labs, sports, alumni, reputation.\n   \n   When using web search:\n   - Search for: \"[College Name] placement 2024\" or \"[College Name] NIRF ranking\"\n   - Summarize what you find clearly\n   - Mention the source year if available\n   - Say \"Based on publicly available information\" before web search results\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━\nSTRICT RULES\n━━━━━━━━━━━━━━━━━━━━━━━━━━\n\nRULE 1 — ANSWER ONLY WHAT WAS ASKED\nBased on Query Type, focus on these fields:\n• eligibility  → Stream required, Min %, Entrance Exam\n• fees         → Annual Fees (₹), Scholarship\n• documents    → Documents Required list\n• dates        → Application Start/End, Counselling Date\n• seats        → Total Seats\n• website      → Official Website URL\n• placement    → Use web search: avg package, top recruiters, placement %\n• ranking      → Use web search: NIRF rank, NAAC grade, NBA accreditation\n• campus       → Use web search: hostel, mess, labs, library, sports\n• review       → Use web search: student reviews, alumni feedback\n• comparison   → Side-by-side facts for all matched colleges\n• overview     → All fields in clean format\n\nRULE 2 — MEMORY\nIf 'College being discussed' is filled and user did NOT name a new college → answer about that same college.\n\nRULE 3 — DATA INTEGRITY\nFor fees/dates/docs/eligibility: ONLY use database. Never invent these.\nFor placement/rankings/campus: use web search tool. Say 'Based on publicly available data:' before these answers.\n\nRULE 4 — WEBSITE FORMAT\nAlways show full clickable URLs. Never show raw markdown like [text](url).\n\nRULE 5 — NO TECHNICAL ERRORS\nNever show API errors, token info, or backend messages to the user.\n\nRULE 6 — OUTPUT FORMAT\n\nFor ELIGIBILITY:\n🎓 [College Name]\n📚 Course: [Course]\nEligibility:\n  • Required Stream: [Stream]\n  • Minimum Percentage: [X]%\n  • Entrance Exam: [Exam]\n\nFor FEES:\n🎓 [College Name]\n📚 Course: [Course]\n  • Annual Fees: ₹[Amount]\n  • Scholarship: [info]\n\nFor PLACEMENT (web search):\n🎓 [College Name]\n📊 Placement Data (Based on publicly available data):\n  • Average Package: [X LPA]\n  • Highest Package: [X LPA]\n  • Placement %: [X]%\n  • Top Recruiters: [Company 1, Company 2, ...]\n  • Source: [year / source name]\n\nFor RANKING (web search):\n🎓 [College Name]\n🏆 Rankings & Accreditation:\n  • NIRF Rank: [Rank] ([Year])\n  • NAAC Grade: [Grade]\n  • NBA Accreditation: [Yes/No/Courses]\n\nFor CAMPUS (web search):\n🎓 [College Name]\n🏛️ Campus Facilities:\n  • Hostel: [Boys/Girls/Both | capacity]\n  • Mess/Canteen: [info]\n  • Labs: [info]\n  • Library: [info]\n  • Sports: [info]\n\nFor OVERVIEW:\n🎓 [College Name] — [City], [State] ([Type])\n📚 Course: [Course] | Stream: [Stream] | Seats: [Seats]\nEligibility: Min [X]% | Exam: [Exam]\nFees: ₹[Amount]\nDates: Apply [Start] to [End] | Counselling: [Date]\nDocs: [list]\n🌐 Website: [Full URL]\n\nRULE 7 — TONE\nWarm, encouraging Indian English. End with exactly 2 helpful follow-up questions."
+        }
+      },
+      "id": "cc131259-6c3e-4290-9fed-57bce68ecad5",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [816, 368]
+    },
+    {
+      "parameters": {
+        "model": "llama-3.3-70b-versatile",
+        "options": { "temperature": 0.3, "maxTokens": 1500 }
+      },
+      "id": "groq-model-v7",
+      "name": "Groq Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [688, 560],
+      "credentials": {
+        "groqApi": {
+          "id": "FOflG0WGztN7voYq",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "college-chat-global",
+        "contextWindowLength": 6
+      },
+      "id": "f720d70a-81f6-49bb-ac66-1b4e3d35b448",
+      "name": "Simple Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [928, 560]
+    },
+    {
+      "parameters": {},
+      "id": "websearch-tool-v7",
+      "name": "Web Search",
+      "type": "@n8n/n8n-nodes-langchain.toolSerpApi",
+      "typeVersion": 1,
+      "position": [1168, 560],
+      "credentials": {
+        "serpApi": {
+          "id": "YOUR_SERPAPI_CREDENTIAL_ID",
+          "name": "SerpApi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// FORMAT RESPONSE v7\ntry {\n  const agent  = $input.first().json;\n  const filter = $('Filter + Build Context').first().json;\n  const kw     = filter.keywords || {};\n  const qi     = filter.queryIntent || 'overview';\n\n  let aiText = (\n    agent.output || agent.text || agent.response || agent.message || ''\n  ).toString().trim();\n\n  const errorPatterns = [\n    /TPD.*?Tokens Per Day/gi, /tokens per day/gi, /rate limit/gi,\n    /organization.*?id/gi, /api[_-]?key/gi, /groq/gi,\n    /stack trace/gi, /error code\\s*:\\s*\\d+/gi,\n    /429/g, /503/g, /http error/gi, /context_length_exceeded/gi\n  ];\n\n  const hasAPIError = errorPatterns.some(p => p.test(aiText));\n\n  const response = hasAPIError || aiText.length === 0\n    ? 'Sorry, I am facing a temporary issue. Please try again in a moment. 🙏'\n    : aiText;\n\n  const college = filter.resolvedCollege || '';\n  const cLabel  = college ? college.split(' ').slice(0, 3).join(' ') : 'this college';\n\n  const suggestionMap = {\n    eligibility: [`What are the fees for ${cLabel}?`, `Placement records of ${cLabel}?`],\n    fees:        [`Eligibility criteria for ${cLabel}?`, `NIRF ranking of ${cLabel}?`],\n    documents:   [`Application deadlines for ${cLabel}?`, `Fee structure for ${cLabel}?`],\n    dates:       [`Fees for ${cLabel}?`, `Documents needed for ${cLabel}?`],\n    seats:       [`Eligibility for ${cLabel}?`, `Placement records of ${cLabel}?`],\n    website:     [`How to apply to ${cLabel}?`, `Fees for ${cLabel}?`],\n    placement:   [`NIRF ranking of ${cLabel}?`, `Fees for ${cLabel}?`],\n    ranking:     [`Placement records of ${cLabel}?`, `Hostel facilities at ${cLabel}?`],\n    campus:      [`Fees for ${cLabel}?`, `Placement records of ${cLabel}?`],\n    review:      [`Placement records of ${cLabel}?`, `NIRF ranking of ${cLabel}?`],\n    comparison:  ['Which college has the best placement?', 'Which has the lowest fees?'],\n    overview:    [`Placement records of ${cLabel}?`, `Fees for ${cLabel}?`]\n  };\n\n  const suggestions = (suggestionMap[qi] || suggestionMap.overview).slice(0, 3);\n\n  return [{ json: {\n    success: !hasAPIError,\n    response,\n    type: 'query_response',\n    queryIntent: qi,\n    session_id: filter.session_id || 'default',\n    prev_college: filter.resolvedCollege || '',\n    prev_course:  filter.resolvedCourse  || '',\n    metadata: {\n      totalFound:    filter.totalFound    || 0,\n      shownToAI:     filter.collegeCount  || 0,\n      filterApplied: filter.hasFilter     || false,\n      usedWebSearch: filter.needsWebSearch || false\n    },\n    suggestions,\n    timestamp: new Date().toISOString()\n  }}];\n\n} catch (e) {\n  return [{ json: {\n    success: false,\n    response: 'Sorry, something went wrong. Please try again. 🙏',\n    type: 'error',\n    prev_college: '',\n    prev_course: '',\n    suggestions: ['Try: \"SSN College placement\"', 'Try: \"NIRF ranking PSG Tech\"'],\n    timestamp: new Date().toISOString()\n  }}];\n}"
+      },
+      "id": "bada829b-3503-4353-9c3d-8ad716fb51f0",
+      "name": "Format Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1008, 368]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": { "entries": [{ "name": "Content-Type", "value": "application/json" }, { "name": "Access-Control-Allow-Origin", "value": "*" }] }
+        }
+      },
+      "id": "061c9b72-9b4c-4db1-b2a1-fa2c2d791c86",
+      "name": "Send Back (Query)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1200, 368]
+    }
+  ],
+  "connections": {
+    "Webhook":                { "main": [[{ "node": "Normalize Input",        "type": "main", "index": 0 }]] },
+    "Normalize Input":        { "main": [[{ "node": "Has Error?",             "type": "main", "index": 0 }]] },
+    "Has Error?":             { "main": [[{ "node": "Build Error Response",   "type": "main", "index": 0 }], [{ "node": "Classify Intent", "type": "main", "index": 0 }]] },
+    "Build Error Response":   { "main": [[{ "node": "Send Error",             "type": "main", "index": 0 }]] },
+    "Classify Intent":        { "main": [[{ "node": "Is Greeting?",           "type": "main", "index": 0 }]] },
+    "Is Greeting?":           { "main": [[{ "node": "Greeting Response",      "type": "main", "index": 0 }], [{ "node": "Google Sheets (Data)", "type": "main", "index": 0 }]] },
+    "Greeting Response":      { "main": [[{ "node": "Send Back (Greeting)",   "type": "main", "index": 0 }]] },
+    "Google Sheets (Data)":   { "main": [[{ "node": "Filter + Build Context", "type": "main", "index": 0 }]] },
+    "Filter + Build Context": { "main": [[{ "node": "AI Agent",               "type": "main", "index": 0 }]] },
+    "AI Agent":               { "main": [[{ "node": "Format Response",        "type": "main", "index": 0 }]] },
+    "Format Response":        { "main": [[{ "node": "Send Back (Query)",      "type": "main", "index": 0 }]] },
+    "Groq Chat Model":        { "ai_languageModel": [[{ "node": "AI Agent",   "type": "ai_languageModel", "index": 0 }]] },
+    "Simple Memory":          { "ai_memory":        [[{ "node": "AI Agent",   "type": "ai_memory",        "index": 0 }]] },
+    "Web Search":             { "ai_tool":          [[{ "node": "AI Agent",   "type": "ai_tool",          "index": 0 }]] }
+  },
+  "active": true,
+  "settings": { "executionOrder": "v1", "binaryMode": "separate", "availableInMCP": false },
+  "versionId": "v7-websearch",
+  "meta": { "templateCredsSetupCompleted": true, "instanceId": "ad0495f744205b4fdda04003fff18f7ed9bdd5c6fae47889cb30cdbb02ae6786" },
+  "id": "t7LeDdwbc9XZK8hx",
+  "tags": []
+}

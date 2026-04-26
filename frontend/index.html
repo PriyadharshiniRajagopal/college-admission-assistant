@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>College Admission AI Assistant</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@400;600;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="style.css"/>
+</head>
+<body>
+
+<!-- TOPBAR -->
+<div class="topbar">
+  <div class="logo">
+    <svg viewBox="0 0 24 24"><path d="M12 3L1 9l11 6 9-4.91V17h2V9L12 3zM5 13.18v4L12 21l7-3.82v-4L12 17l-7-3.82z"/></svg>
+  </div>
+  <div>
+    <div class="topbar-title">College AI Counsellor</div>
+    <div class="topbar-sub">AI Agent · Groq · n8n</div>
+  </div>
+  <div class="topbar-right">
+    <div class="dot" id="dot"></div>
+    <span class="dot-label" id="dotLabel">Online</span>
+    <button class="cfg-btn" onclick="toggleConfig()">⚙ Webhook</button>
+  </div>
+</div>
+
+<!-- CONFIG -->
+<div class="config-panel" id="configPanel">
+  <div class="cfg-group" style="flex:2; min-width:280px;">
+    <label>n8n Webhook URL</label>
+    <input type="url" id="webhookUrl" placeholder="https://your-n8n.cloud/webhook/college-chat"/>
+  </div>
+  <button class="save-btn" onclick="saveConfig()">Save &amp; Connect</button>
+</div>
+
+<!-- CHAT -->
+<div class="chat-wrapper">
+  <div class="messages" id="messages">
+    <div class="welcome" id="welcomeCard">
+      <div class="welcome-icon">
+        <svg viewBox="0 0 24 24"><path d="M12 3L1 9l11 6 9-4.91V17h2V9L12 3zM5 13.18v4L12 21l7-3.82v-4L12 17l-7-3.82z"/></svg>
+      </div>
+      <h2>Find Your Perfect College</h2>
+      <p>Ask me about colleges in India — fees, eligibility, entrance exams, deadlines, and more.</p>
+      <div class="starter-chips">
+        <div class="chip" onclick="useStarter(this)">Engineering colleges in Tamil Nadu</div>
+        <div class="chip" onclick="useStarter(this)">Medical colleges accepting NEET</div>
+        <div class="chip" onclick="useStarter(this)">Government colleges low fees</div>
+        <div class="chip" onclick="useStarter(this)">Colleges for 70% marks in Science</div>
+        <div class="chip" onclick="useStarter(this)">MBA college application dates</div>
+      </div>
+    </div>
+  </div>
+  <div id="scrollAnchor"></div>
+</div>
+
+<!-- INPUT -->
+<div class="input-bar">
+  <div class="input-inner">
+    <textarea class="inp" id="inp" rows="1"
+      placeholder="Ask about colleges, fees, eligibility, exams..."
+      onkeydown="handleKey(event)" oninput="resize(this)"></textarea>
+    <button class="send-btn" id="sendBtn" onclick="send()">
+      <svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+    </button>
+  </div>
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>
